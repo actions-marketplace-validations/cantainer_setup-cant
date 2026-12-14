@@ -84,11 +84,11 @@ else
   unpacked="$dl/cant-v$version-$target"
   if [ "${sudo[0]:-}" != none ]; then
     # With root: a directory only root can write (GitHub's images leave /usr/local/bin
-    # writable by everyone, which cant refuses), and the AppArmor profile Ubuntu 24.04+ needs
+    # and /opt writable by everyone, which cant refuses), and the AppArmor profile Ubuntu 24.04+ needs
     # before cant may create the namespace that enforces host allow lists.
     # --force: the version asked for, even over a newer one.
-    bin=/opt/cantainer/bin
-    "${sudo[@]}" install -d -m 0755 -o root -g root /opt/cantainer "$bin" \
+    bin=/usr/lib/cantainer/bin
+    "${sudo[@]}" install -d -m 0755 -o root -g root /usr/lib/cantainer "$bin" \
       || fail "couldn't create $bin"
     "${sudo[@]}" "$unpacked/cant" install --system --dir "$bin" --force \
       || fail "cant install --system failed"
