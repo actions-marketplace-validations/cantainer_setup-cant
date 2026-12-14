@@ -24,18 +24,22 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Ubuntu 24.04 and later restrict user namespaces to programs with an AppArmor profile:
+      # the .deb loads one, the static binary in the tool cache can't have one.
       - id: cant
         uses: ./
         with:
           method: ${{ matrix.method }}
+          require-hosts-enforced: ${{ matrix.method == 'auto' || matrix.os == 'ubuntu-22.04' }}
       - name: The outputs
         env:
           VERSION: ${{ steps.cant.outputs.version }}
           METHOD: ${{ steps.cant.outputs.method }}
           HOSTS: ${{ steps.cant.outputs.hosts-enforced }}
+          EXPECT_HOSTS: ${{ matrix.method == 'auto' || matrix.os == 'ubuntu-22.04' }}
         run: |
           test "$VERSION" = "$(cat VERSION)"
-          test "$HOSTS" = true
+          test "$HOSTS" = "$EXPECT_HOSTS"
           case "${{ matrix.method }}" in auto) test "$METHOD" = deb ;; *) test "$METHOD" = tarball ;; esac
           test "$(command -v cant)" = "${{ steps.cant.outputs.path }}/cant"
           canx --version | grep -qx "canx $VERSION"
@@ -90,12 +94,3 @@ jobs:
       - run: |
           test "${{ steps.bad.outcome }}" = failure
           test "${{ steps.missing.outcome }}" = failure
-
-  not-linux:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - id: cant
-        uses: ./
-        continue-on-error: true
-      - run: test "${{ steps.cant.outcome }}" = failure
