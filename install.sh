@@ -83,9 +83,10 @@ else
   tar -xzf "$file"
   unpacked="$dl/cant-v$version-$target"
   if [ "${sudo[0]:-}" != none ]; then
-    # With root: a directory only root can write (GitHub's images leave /usr/local/bin
-    # and /opt writable by everyone, which cant refuses), and the AppArmor profile Ubuntu 24.04+ needs
-    # before cant may create the namespace that enforces host allow lists.
+    # With root: a directory that only root can write, nor any directory above it (GitHub's
+    # images leave /usr/local/bin and /opt writable by everyone, which cant refuses), and the
+    # AppArmor profile Ubuntu 24.04+ needs before cant may create the namespace that enforces
+    # host allow lists.
     # --force: the version asked for, even over a newer one.
     bin=/usr/lib/cantainer/bin
     "${sudo[@]}" install -d -m 0755 -o root -g root /usr/lib/cantainer "$bin" \
