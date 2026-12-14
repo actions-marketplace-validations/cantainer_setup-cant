@@ -29,7 +29,7 @@ commit.
 | Input | Default | |
 |---|---|---|
 | `version` | the release this tag of the action was made for | A Cantainer version (`0.0.37`) or `latest`. |
-| `method` | `auto` | `auto`: the `.deb` where `dpkg` and root or passwordless `sudo` are available (it loads `cant`'s AppArmor profile, so Ubuntu lets it enforce host allow lists), else the static binary. Or `deb`, `tarball`. |
+| `method` | `auto` | `auto`: the `.deb` where `dpkg` and root or passwordless `sudo` are available, else the static binary. Or `deb`, `tarball`. With root, the static binary goes to `/usr/local/bin` through `cant install --system`; either way `cant`'s AppArmor profile is loaded, so Ubuntu 24.04+ lets it enforce host allow lists. Without root it goes to the tool cache, with no profile. |
 | `require-hosts-enforced` | `true` | Fail when `cant` can't enforce network host allow lists on this runner. In a container job (Docker's default seccomp profile refuses user namespaces) set it to `false`: cants with allow lists then run limited to ports, and `canx` asks for `--allow-ports-only`. |
 
 ## Outputs
@@ -50,6 +50,19 @@ and the job fails if cants can't run there.
 
 Linux runners only (x86_64 and arm64), GitHub-hosted or self-hosted. Needs `curl`, `gpg` and
 `sha256sum`, which GitHub's Ubuntu images have.
+
+## Without the action
+
+The same binary installs from npm or PyPI too, in a `run` step:
+
+```yaml
+- run: npx -y -p @cantainer/canx cant install     # cant and canx in ~/.local/bin
+- run: uvx --from canx cant install                # the same, from PyPI
+```
+
+These don't load the AppArmor profile, so on Ubuntu 24.04+ host allow lists aren't enforced
+(`sudo ~/.local/bin/cant install --system` adds it). The action also checks the release's
+signature with Cantainer's own key.
 
 ## More
 

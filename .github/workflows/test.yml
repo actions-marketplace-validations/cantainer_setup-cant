@@ -25,26 +25,55 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Ubuntu 24.04 and later restrict user namespaces to programs with an AppArmor profile:
-      # the .deb loads one, the static binary in the tool cache can't have one.
+      # the .deb loads one, and so does `cant install --system` for the static binary.
       - id: cant
         uses: ./
         with:
           method: ${{ matrix.method }}
-          require-hosts-enforced: ${{ matrix.method == 'auto' || matrix.os == 'ubuntu-22.04' }}
       - name: The outputs
         env:
           VERSION: ${{ steps.cant.outputs.version }}
           METHOD: ${{ steps.cant.outputs.method }}
           HOSTS: ${{ steps.cant.outputs.hosts-enforced }}
-          EXPECT_HOSTS: ${{ matrix.method == 'auto' || matrix.os == 'ubuntu-22.04' }}
         run: |
           test "$VERSION" = "$(cat VERSION)"
-          test "$HOSTS" = "$EXPECT_HOSTS"
+          test "$HOSTS" = true
           case "${{ matrix.method }}" in auto) test "$METHOD" = deb ;; *) test "$METHOD" = tarball ;; esac
           test "$(command -v cant)" = "${{ steps.cant.outputs.path }}/cant"
           canx --version | grep -qx "canx $VERSION"
       - name: Cants run, and only get what they're granted
         run: ./test/confined.sh
+
+  no-root:
+    # A user without sudo: the static binary goes to the tool cache, without the AppArmor
+    # profile, so on Ubuntu 24.04 hosts aren't enforced (and that is refused by default).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install as a user who can't sudo
+        run: |
+          sudo useradd -m tester
+          d=$(sudo -u tester mktemp -d)
+          # The workspace may not be readable by another user: a copy of the action of its own.
+          sudo cp -r . "$d/action" && sudo chown -R tester "$d/action"
+          as_tester() {
+            sudo -u tester env -i PATH=/usr/bin:/bin HOME=/home/tester \
+              GITHUB_ACTION_PATH="$d/action" GITHUB_OUTPUT="$d/out" GITHUB_PATH="$d/path" \
+              RUNNER_TEMP="$d" RUNNER_TOOL_CACHE="$d/cache" "$@"
+          }
+          if as_tester INPUT_METHOD=tarball "$d/action/install.sh"; then
+            echo "hosts can't be enforced here, but it didn't refuse"; exit 1
+          fi
+          as_tester INPUT_METHOD=tarball INPUT_REQUIRE_HOSTS_ENFORCED=false "$d/action/install.sh"
+          sudo cat "$d/out"
+          sudo grep -qx "method=tarball" "$d/out"
+          sudo grep -qx "hosts-enforced=false" "$d/out"
+          sudo grep -qx "path=$d/cache/cant/$(cat VERSION)/amd64" "$d/out"
+          sudo grep -qx "$d/cache/cant/$(cat VERSION)/amd64" "$d/path"
+          sudo -u tester "$d/cache/cant/$(cat VERSION)/amd64/canx" --version
+          if as_tester INPUT_METHOD=deb "$d/action/install.sh"; then
+            echo "method deb without root didn't refuse"; exit 1
+          fi
 
   container:
     runs-on: ubuntu-latest

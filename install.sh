@@ -80,12 +80,23 @@ if [ "$method" = deb ]; then
   "${sudo[@]}" dpkg -i "$file" >/dev/null || fail "dpkg couldn't install $file"
   bin=/usr/bin
 else
-  dest="${RUNNER_TOOL_CACHE:-$dl}/cant/$version/$deb_arch"
-  rm -rf "$dest"
-  mkdir -p "$dest"
-  tar -xzf "$file" -C "$dest"
-  bin="$dest/cant-v$version-$target"
-  echo "$bin" >> "$GITHUB_PATH"
+  tar -xzf "$file"
+  unpacked="$dl/cant-v$version-$target"
+  if [ "${sudo[0]:-}" != none ]; then
+    # With root: /usr/local/bin, which only root can write, and the AppArmor profile Ubuntu
+    # 24.04+ needs before cant may create the namespace that enforces host allow lists.
+    # --force: the version asked for, even over a newer one.
+    "${sudo[@]}" "$unpacked/cant" install --system --force || fail "cant install --system failed"
+    bin=/usr/local/bin
+  else
+    # Without root: the tool cache, on PATH for the rest of the job (no AppArmor profile).
+    dest="${RUNNER_TOOL_CACHE:-$dl}/cant/$version/$deb_arch"
+    rm -rf "$dest"
+    mkdir -p "$dest"
+    cp -a "$unpacked/." "$dest/"
+    bin="$dest"
+    echo "$bin" >> "$GITHUB_PATH"
+  fi
 fi
 got="$("$bin/cant" --version)"
 [ "$got" = "cant $version" ] || fail "installed '$got', expected 'cant $version'"
