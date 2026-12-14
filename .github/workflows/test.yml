@@ -1,0 +1,101 @@
+name: test
+
+# Installs cant with this action on every kind of runner it supports and checks that cants
+# run, are confined, and that the outputs say what the runner enforces.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * 1"   # weekly: runner images change under us
+
+permissions:
+  contents: read
+
+jobs:
+  runner:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, ubuntu-22.04]
+        method: [auto, tarball]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: cant
+        uses: ./
+        with:
+          method: ${{ matrix.method }}
+      - name: The outputs
+        env:
+          VERSION: ${{ steps.cant.outputs.version }}
+          METHOD: ${{ steps.cant.outputs.method }}
+          HOSTS: ${{ steps.cant.outputs.hosts-enforced }}
+        run: |
+          test "$VERSION" = "$(cat VERSION)"
+          test "$HOSTS" = true
+          case "${{ matrix.method }}" in auto) test "$METHOD" = deb ;; *) test "$METHOD" = tarball ;; esac
+          test "$(command -v cant)" = "${{ steps.cant.outputs.path }}/cant"
+          canx --version | grep -qx "canx $VERSION"
+      - name: Cants run, and only get what they're granted
+        run: ./test/confined.sh
+
+  container:
+    runs-on: ubuntu-latest
+    # Docker's default seccomp profile refuses user namespaces: no host allow lists.
+    container: debian:trixie
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg git >/dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: refused
+        uses: ./
+        continue-on-error: true
+      - name: Refused by default where hosts can't be enforced
+        run: test "${{ steps.refused.outcome }}" = failure
+      - id: cant
+        uses: ./
+        with:
+          require-hosts-enforced: false
+      - name: Installed from the .deb as root, hosts not enforced
+        run: |
+          test "${{ steps.cant.outputs.method }}" = deb
+          test "${{ steps.cant.outputs.hosts-enforced }}" = false
+      - run: ./test/confined.sh
+
+  versions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: latest
+        uses: ./
+        with:
+          version: latest
+      - run: cant --version | grep -Eq '^cant [0-9]+\.[0-9]+\.[0-9]+$'
+      - name: The README's example
+        run: |
+          cant approve ghcr.io/cantainer/mcp-server-time
+          canx ghcr.io/cantainer/mcp-server-time --help
+      - id: bad
+        uses: ./
+        continue-on-error: true
+        with:
+          version: "1.2"
+      - id: missing
+        uses: ./
+        continue-on-error: true
+        with:
+          version: 0.0.2   # tagged, never published
+      - run: |
+          test "${{ steps.bad.outcome }}" = failure
+          test "${{ steps.missing.outcome }}" = failure
+
+  not-linux:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: cant
+        uses: ./
+        continue-on-error: true
+      - run: test "${{ steps.cant.outcome }}" = failure

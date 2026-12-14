@@ -1,0 +1,54 @@
+name: Setup Cantainer
+description: >-
+  Install cant and canx: run each tool in your workflow as a sandboxed capsule
+  that can't read secrets or reach the network unless you grant it.
+author: Cantainer
+branding:
+  icon: shield
+  color: gray-dark
+
+inputs:
+  version:
+    description: >-
+      The Cantainer release to install (0.0.37), or "latest". Empty: the release
+      this version of the action was made for.
+    required: false
+    default: ""
+  method:
+    description: >-
+      "auto" (the .deb on Debian and Ubuntu, so cant's AppArmor profile is loaded
+      and host allow lists are enforced; else the static binary), "deb" or "tarball".
+    required: false
+    default: auto
+  require-hosts-enforced:
+    description: >-
+      Fail when cant can't enforce network host allow lists on this runner (no user
+      and network namespaces, as in many containers). Set to false to allow cants
+      with allow lists to run limited to ports only.
+    required: false
+    default: "true"
+
+outputs:
+  version:
+    description: The installed version (0.0.37).
+    value: ${{ steps.install.outputs.version }}
+  path:
+    description: The directory holding cant and canx, added to PATH.
+    value: ${{ steps.install.outputs.path }}
+  method:
+    description: How it was installed, "deb" or "tarball".
+    value: ${{ steps.install.outputs.method }}
+  hosts-enforced:
+    description: '"true" when host allow lists are enforced on this runner, else "false".'
+    value: ${{ steps.install.outputs.hosts-enforced }}
+
+runs:
+  using: composite
+  steps:
+    - id: install
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_METHOD: ${{ inputs.method }}
+        INPUT_REQUIRE_HOSTS_ENFORCED: ${{ inputs.require-hosts-enforced }}
+      run: '"$GITHUB_ACTION_PATH/install.sh"'
