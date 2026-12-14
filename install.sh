@@ -83,11 +83,16 @@ else
   tar -xzf "$file"
   unpacked="$dl/cant-v$version-$target"
   if [ "${sudo[0]:-}" != none ]; then
-    # With root: /usr/local/bin, which only root can write, and the AppArmor profile Ubuntu
-    # 24.04+ needs before cant may create the namespace that enforces host allow lists.
+    # With root: a directory only root can write (GitHub's images leave /usr/local/bin
+    # writable by everyone, which cant refuses), and the AppArmor profile Ubuntu 24.04+ needs
+    # before cant may create the namespace that enforces host allow lists.
     # --force: the version asked for, even over a newer one.
-    "${sudo[@]}" "$unpacked/cant" install --system --force || fail "cant install --system failed"
-    bin=/usr/local/bin
+    bin=/opt/cantainer/bin
+    "${sudo[@]}" install -d -m 0755 -o root -g root /opt/cantainer "$bin" \
+      || fail "couldn't create $bin"
+    "${sudo[@]}" "$unpacked/cant" install --system --dir "$bin" --force \
+      || fail "cant install --system failed"
+    echo "$bin" >> "$GITHUB_PATH"
   else
     # Without root: the tool cache, on PATH for the rest of the job (no AppArmor profile).
     dest="${RUNNER_TOOL_CACHE:-$dl}/cant/$version/$deb_arch"

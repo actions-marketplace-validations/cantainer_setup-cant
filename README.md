@@ -29,7 +29,7 @@ commit.
 | Input | Default | |
 |---|---|---|
 | `version` | the release this tag of the action was made for | A Cantainer version (`0.0.37`) or `latest`. |
-| `method` | `auto` | `auto`: the `.deb` where `dpkg` and root or passwordless `sudo` are available, else the static binary. Or `deb`, `tarball`. With root, the static binary goes to `/usr/local/bin` through `cant install --system`; either way `cant`'s AppArmor profile is loaded, so Ubuntu 24.04+ lets it enforce host allow lists. Without root it goes to the tool cache, with no profile. |
+| `method` | `auto` | `auto`: the `.deb` where `dpkg` and root or passwordless `sudo` are available, else the static binary. Or `deb`, `tarball`. With root, the static binary goes to `/opt/cantainer/bin` (owned by root) through `cant install --system`; either way `cant`'s AppArmor profile is loaded, so Ubuntu 24.04+ lets it enforce host allow lists. Without root it goes to the tool cache, with no profile. |
 | `require-hosts-enforced` | `true` | Fail when `cant` can't enforce network host allow lists on this runner. In a container job (Docker's default seccomp profile refuses user namespaces) set it to `false`: cants with allow lists then run limited to ports, and `canx` asks for `--allow-ports-only`. |
 
 ## Outputs
