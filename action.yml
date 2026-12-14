@@ -1,7 +1,5 @@
 name: Setup Cantainer
-description: >-
-  Install cant and canx: run each tool in your workflow as a sandboxed capsule
-  that can't read secrets or reach the network unless you grant it.
+description: "Install cant and canx to run each workflow tool as a sandboxed capsule: no secrets or network unless granted."
 author: Cantainer
 branding:
   icon: shield
