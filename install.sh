@@ -13,11 +13,15 @@ releases=https://github.com/cantainer/cantainer/releases
 fail() { echo "::error title=setup-cant::$*" >&2; exit 1; }
 fetch() { curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o "$1" "$2"; }
 
-[ "$(uname -s)" = Linux ] || fail "cant runs on Linux only; this runner is ${RUNNER_OS:-$(uname -s)}"
-case "$(uname -m)" in
-  x86_64) deb_arch=amd64 target=x86_64-unknown-linux-musl ;;
-  aarch64 | arm64) deb_arch=arm64 target=aarch64-unknown-linux-musl ;;
-  *) fail "no Cantainer release for $(uname -m) (x86_64 and aarch64 only)" ;;
+os="$(uname -s)"
+case "$os/$(uname -m)" in
+  Linux/x86_64) deb_arch=amd64 target=x86_64-unknown-linux-musl ;;
+  Linux/aarch64 | Linux/arm64) deb_arch=arm64 target=aarch64-unknown-linux-musl ;;
+  # macOS on Apple silicon (cant 0.0.45 and later): the tarball only, no .deb.
+  Darwin/arm64) deb_arch=arm64 target=aarch64-apple-darwin ;;
+  Darwin/*) fail "cant runs on Apple silicon Macs only; this runner is $(uname -m)" ;;
+  Linux/*) fail "no Cantainer release for $(uname -m) (x86_64 and aarch64 only)" ;;
+  *) fail "cant runs on Linux and macOS only; this runner is ${RUNNER_OS:-$os}" ;;
 esac
 
 # --- the version -------------------------------------------------------------------------
@@ -37,16 +41,26 @@ sudo=()
 if [ "$(id -u)" != 0 ]; then
   if command -v sudo >/dev/null && sudo -n true 2>/dev/null; then sudo=(sudo -n); else sudo=(none); fi
 fi
-can_deb() { command -v dpkg >/dev/null && [ "${sudo[0]:-}" != none ]; }
+can_deb() { [ "$os" = Linux ] && command -v dpkg >/dev/null && [ "${sudo[0]:-}" != none ]; }
 method="${INPUT_METHOD:-auto}"
 case "$method" in
   auto) if can_deb; then method=deb; else method=tarball; fi ;;
-  deb) can_deb || fail "method deb needs dpkg and root (or passwordless sudo)" ;;
+  deb)
+    [ "$os" = Linux ] || fail "method deb is for Linux; on macOS the tarball is installed"
+    can_deb || fail "method deb needs dpkg and root (or passwordless sudo)"
+    ;;
   tarball) ;;
   *) fail "method must be auto, deb or tarball, not '$method'" ;;
 esac
 command -v gpg >/dev/null || fail "gpg is needed to check the release's signature (install gnupg first)"
-command -v sha256sum >/dev/null || fail "sha256sum is needed to check the download (coreutils)"
+# macOS has shasum (Perl) rather than coreutils' sha256sum; both read the same check lines.
+if command -v sha256sum >/dev/null; then
+  sha256check() { sha256sum --check --quiet -; }
+elif command -v shasum >/dev/null; then
+  sha256check() { shasum -a 256 --check --quiet -; }
+else
+  fail "sha256sum is needed to check the download (coreutils)"
+fi
 
 # --- download and check ------------------------------------------------------------------
 dl="${RUNNER_TEMP:-/tmp}/setup-cant-$version"
@@ -60,7 +74,11 @@ else
 fi
 base="$releases/download/v$version"
 for f in "$file" SHA256SUMS SHA256SUMS.asc; do
-  fetch "$f" "$base/$f" || fail "couldn't download $base/$f"
+  if ! fetch "$f" "$base/$f"; then
+    [ "$os" = Darwin ] && [ "$f" = "$file" ] \
+      && fail "release $version has no build for macOS ($file); macOS builds start with 0.0.45"
+    fail "couldn't download $base/$f"
+  fi
 done
 fetch signing-key.asc "$key_url" || fail "couldn't download the signing key from $key_url"
 export GNUPGHOME="$dl/gnupg"
@@ -71,7 +89,7 @@ gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS 2>/dev/null \
   | grep -Eq "^\[GNUPG:\] VALIDSIG .* $key_fpr\$" \
   || fail "SHA256SUMS of $version is not signed by Cantainer's key $key_fpr"
 grep -q "  $file\$" SHA256SUMS || fail "SHA256SUMS of $version doesn't list $file"
-grep "  $file\$" SHA256SUMS | sha256sum --check --quiet - || fail "$file doesn't match SHA256SUMS"
+grep "  $file\$" SHA256SUMS | sha256check || fail "$file doesn't match SHA256SUMS"
 
 # --- install -----------------------------------------------------------------------------
 if [ "$method" = deb ]; then
@@ -82,7 +100,8 @@ if [ "$method" = deb ]; then
 else
   tar -xzf "$file"
   unpacked="$dl/cant-v$version-$target"
-  if [ "${sudo[0]:-}" != none ]; then
+  # On macOS there is no AppArmor profile to load and sandboxing needs no root: the tool cache.
+  if [ "$os" = Linux ] && [ "${sudo[0]:-}" != none ]; then
     # With root: a directory that only root can write, nor any directory above it (GitHub's
     # images leave /usr/local/bin and /opt writable by everyone, which cant refuses), and the
     # AppArmor profile Ubuntu 24.04+ needs before cant may create the namespace that enforces
@@ -112,7 +131,13 @@ cd /
 # `cant check` exits 1 when cants can't run here at all (no Landlock or seccomp).
 check="$("$bin/cant" check 2>&1)" || { echo "$check"; fail "cants can't run on this runner"; }
 echo "$check"
-if grep -q "host allowlists are enforced" <<<"$check"; then hosts=true; else hosts=false; fi
+# Linux says "host allowlists are enforced"; macOS, where a proxy is always the only way out,
+# "host allow lists (enforced".
+if grep -Eq "host allowlists are enforced|host allow lists \(enforced" <<<"$check"; then
+  hosts=true
+else
+  hosts=false
+fi
 if [ "$hosts" = false ]; then
   if [ "${INPUT_REQUIRE_HOSTS_ENFORCED:-true}" = true ]; then
     fail "cant can't enforce host allow lists here (see the netns line above); set require-hosts-enforced: false to run cants with allow lists limited to ports"

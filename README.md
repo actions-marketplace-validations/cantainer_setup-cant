@@ -38,7 +38,7 @@ commit.
 |---|---|
 | `version` | The installed version. |
 | `path` | The directory holding `cant` and `canx` (on `PATH`). |
-| `method` | `deb` or `tarball`. |
+| `method` | `deb` or `tarball` (always `tarball` on macOS). |
 | `hosts-enforced` | `true` or `false`. |
 
 ## What it checks
@@ -48,8 +48,11 @@ package key (`93B1 11A2 5A48 73A3 2AFA EF6D DEC0 3DB8 3F0D 540B`), and the file 
 Then `cant check` reports what the runner's kernel enforces (Landlock, seccomp, namespaces),
 and the job fails if cants can't run there.
 
-Linux runners only (x86_64 and arm64), GitHub-hosted or self-hosted. Needs `curl`, `gpg` and
-`sha256sum`, which GitHub's Ubuntu images have.
+Linux runners (x86_64 and arm64), GitHub-hosted or self-hosted, and macOS runners on Apple
+silicon (`macos-15` and later; Cantainer 0.0.45 and later, experimental), where the tarball goes
+into the tool cache and host allow lists are always enforced (a filtering proxy is a cant's only
+way out). Needs `curl`, `gpg` and `sha256sum` (or `shasum` on macOS), which GitHub's Ubuntu and
+macOS images have.
 
 ## Without the action
 

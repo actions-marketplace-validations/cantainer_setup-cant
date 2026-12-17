@@ -44,6 +44,56 @@ jobs:
       - name: Cants run, and only get what they're granted
         run: ./test/confined.sh
 
+  macos:
+    # Apple silicon runners: the tarball into the tool cache (no root, no AppArmor), and host
+    # allow lists always enforced (cant's proxy is the only way out). Releases have a macOS
+    # build from 0.0.45; for an older VERSION the action must refuse, naming that.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: darwin
+        name: Does this VERSION have a macOS build?
+        run: |
+          v=$(cat VERSION)
+          if curl -fsIL -o /dev/null "https://github.com/cantainer/cantainer/releases/download/v$v/cant-v$v-aarch64-apple-darwin.tar.gz"; then
+            echo "built=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::cant $v has no macOS build: only the refusal is checked"
+          fi
+      - id: cant
+        uses: ./
+        continue-on-error: ${{ steps.darwin.outputs.built != 'true' }}
+      - name: Refused, naming the first release with a macOS build
+        if: steps.darwin.outputs.built != 'true'
+        run: test "${{ steps.cant.outcome }}" = failure
+      - name: The outputs
+        if: steps.darwin.outputs.built == 'true'
+        env:
+          VERSION: ${{ steps.cant.outputs.version }}
+          METHOD: ${{ steps.cant.outputs.method }}
+          HOSTS: ${{ steps.cant.outputs.hosts-enforced }}
+        run: |
+          test "$VERSION" = "$(cat VERSION)"
+          test "$METHOD" = tarball
+          test "$HOSTS" = true
+          test "$(command -v cant)" = "${{ steps.cant.outputs.path }}/cant"
+          canx --version | grep -qx "canx $VERSION"
+      - name: Cants run, and only get what they're granted
+        if: steps.darwin.outputs.built == 'true'
+        run: ./test/confined.sh
+      - id: deb
+        name: No .deb on macOS
+        uses: ./
+        continue-on-error: true
+        with:
+          method: deb
+      - run: test "${{ steps.deb.outcome }}" = failure
+
   no-root:
     # A user without sudo: the static binary goes to the tool cache, without the AppArmor
     # profile, so on Ubuntu 24.04 hosts aren't enforced (and that is refused by default).
